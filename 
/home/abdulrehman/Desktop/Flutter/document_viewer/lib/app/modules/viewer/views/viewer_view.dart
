@@ -1,0 +1,133 @@
+
+import 'dart:io';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
+import 'package:excel/excel.dart';
+import 'package:open_filex/open_filex.dart';
+
+class ViewerView extends StatelessWidget {
+  const ViewerView({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final String path = Get.arguments as String;
+    final String ext = path.split('.').last.toLowerCase();
+    final File file = File(path);
+
+    switch (ext) {
+      case 'pdf':
+        return _pdfViewer(file);
+      case 'xlsx':
+      case 'xls':
+        return _excelViewer(path);
+      case 'txt':
+      case 'doc':
+      case 'docx':
+        return _textViewer(path);
+      default:
+        return _externalFallback(path, ext);
+    }
+  }
+
+  Widget _pdfViewer(File file) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('PDF Viewer')),
+      body: SfPdfViewer.file(file),
+    );
+  }
+
+  Widget _excelViewer(String path) {
+    try {
+      final bytes = File(path).readAsBytesSync();
+      final excel = Excel.decodeBytes(bytes);
+      if (excel.tables.isEmpty) return _errorViewer('No tables found');
+
+      final sheetName = excel.tables.keys.first;
+      final table = excel.tables[sheetName]!;
+      final columns = List.generate(table.maxColumns, (i) => DataColumn(label: Text('Col ${i + 1}')));
+
+      final rows = <DataRow>[];
+      for (int r = 0; r < table.maxRows && r < 100; r++) {
+        final row = table.rows[r];
+        final cells = <DataCell>[];
+        for (int col = 0; col < table.maxColumns; col++) {
+          final cellValue = row != null ? row[col]?.value ?? '' : '';
+          cells.add(DataCell(Text(cellValue.toString())));
+        }
+        rows.add(DataRow(cells: cells));
+      }
+
+      return Scaffold(
+        appBar: AppBar(title: Text('Excel - $sheetName')),
+        body: SingleChildScrollView(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: DataTable(
+              columns: columns,
+              rows: rows,
+              headingRowHeight: 56.0,
+              dataRowMinHeight: 52.0,
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      return _errorViewer('Excel error: $e');
+    }
+  }
+
+  Widget _textViewer(String path) {
+    try {
+      final length = File(path).lengthSync();
+      final end = length < 100000 ? length : 100000;
+      final bytes = File(path).readAsBytesSync().sublist(0, end);
+      final content = utf8.decode(bytes, allowMalformed: true);
+      return Scaffold(
+        appBar: AppBar(title: const Text('Text Viewer')),
+        body: SingleChildScrollView(
+          padding: const EdgeInsets.all(16.0),
+          child: SelectableText(
+            content,
+            style: const TextStyle(fontSize: 16.0, fontFamily: 'monospace'),
+          ),
+        ),
+      );
+    } catch (e) {
+      return _errorViewer('Text error: $e');
+    }
+  }
+
+  Widget _externalFallback(String path, String ext) {
+    return Scaffold(
+      appBar: AppBar(title: Text('Viewer - $ext')),
+      body: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.open_in_new, size: 64, color: Colors.grey),
+            const SizedBox(height: 16),
+            const Text('Open with external app'),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: () async {
+                await OpenFilex.open(path);
+              },
+              icon: const Icon(Icons.launch),
+              label: const Text('Open'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _errorViewer(String message) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Viewer Error')),
+      body: Center(child: Text(message)),
+    );
+  }
+}
+
